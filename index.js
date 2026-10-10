@@ -2,6 +2,12 @@ const { Client, GatewayIntentBits, Events, ActionRowBuilder, ButtonBuilder, Butt
 const cron = require('node-cron');
 const express = require('express');
 require('dotenv').config();
+// Polyfill global WebSocket for Node.js runtimes < 22 (Render Node 18/20)
+if (typeof globalThis.WebSocket === 'undefined') {
+    try {
+        globalThis.WebSocket = require('ws');
+    } catch (e) {}
+}
 
 // Ensure IPv4 is prioritized for DNS resolution to prevent IPv6 AAAA timeouts on Cloudflare/Render
 const dns = require('dns');

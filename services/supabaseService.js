@@ -38,12 +38,26 @@ function cleanKey(val) {
     return cleaned.replace(/[\r\n\s]+/g, '');
 }
 
+// Ensure WebSocket is polyfilled for Node.js runtimes < 22 (e.g. Render Node 18/20)
+if (typeof globalThis.WebSocket === 'undefined') {
+    try {
+        globalThis.WebSocket = require('ws');
+    } catch (e) {}
+}
+
 let supabase = null;
 let isConfigured = false;
 let initError = null;
 
 function initSupabaseClient() {
     if (supabase && isConfigured) return true;
+
+    // Ensure WebSocket polyfill before createClient
+    if (typeof globalThis.WebSocket === 'undefined') {
+        try {
+            globalThis.WebSocket = require('ws');
+        } catch (e) {}
+    }
 
     const rawUrl = getEnvValue(['SUPABASE_URL', 'SUPABASE_PROJECT_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL']);
     const rawKey = getEnvValue(['SUPABASE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_API_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY']);
@@ -53,8 +67,14 @@ function initSupabaseClient() {
 
     if (supabaseUrl && supabaseKey) {
         try {
+            let wsTransport;
+            try {
+                wsTransport = require('ws');
+            } catch (e) {}
+
             supabase = createClient(supabaseUrl, supabaseKey, {
-                auth: { persistSession: false }
+                auth: { persistSession: false },
+                ...(wsTransport ? { realtime: { transport: wsTransport } } : {})
             });
             isConfigured = true;
             initError = null;
