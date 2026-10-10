@@ -1,6 +1,9 @@
 const fs = require('fs');
 const path = require('path');
-const { supabase } = require('../services/supabaseService');
+const supabaseService = require('../services/supabaseService');
+function getSupabase() {
+    return supabaseService.supabase;
+}
 
 // File fallback path
 const STATE_FILE_PATH = path.join(__dirname, '../user-reminders.json');
@@ -89,7 +92,7 @@ function ensureChannelState(channelId) {
 const stateManager = {
     // Check if Supabase client is connected and configured
     isDbConfigured() {
-        return !!supabase;
+        return supabaseService.isSupabaseConfigured() && Boolean(getSupabase());
     },
 
     // 1. Progress updates (posted) tracking
@@ -107,7 +110,7 @@ const stateManager = {
         if (this.isDbConfigured()) {
             try {
                 const todayStr = getTodayString();
-                const { error } = await supabase
+                const { error } = await getSupabase()
                     .from('progress_updates')
                     .upsert({
                         discord_user_id: userId,
@@ -136,7 +139,7 @@ const stateManager = {
         if (this.isDbConfigured()) {
             try {
                 const todayStr = getTodayString();
-                const { data, error } = await supabase
+                const { data, error } = await getSupabase()
                     .from('progress_updates')
                     .select('discord_user_id')
                     .eq('update_date', todayStr)
@@ -191,7 +194,7 @@ const stateManager = {
             console.log(`🔍 [Progress Reminder] Checking consecutive inactivity for dates: ${yesterday} and ${dayBefore}`);
 
             // Safety guard: If DB progress_updates table is unpopulated or has no historical records, avoid false positive alerts
-            const { count, error: countError } = await supabase
+            const { count, error: countError } = await getSupabase()
                 .from('progress_updates')
                 .select('*', { count: 'exact', head: true });
 
@@ -201,7 +204,7 @@ const stateManager = {
             }
 
             // Fetch progress update records for tracked members on both yesterday and dayBefore
-            const { data, error } = await supabase
+            const { data, error } = await getSupabase()
                 .from('progress_updates')
                 .select('discord_user_id, update_date')
                 .in('update_date', [yesterday, dayBefore])
@@ -245,7 +248,7 @@ const stateManager = {
         if (this.isDbConfigured()) {
             try {
                 const todayStr = getTodayString();
-                const { error } = await supabase
+                const { error } = await getSupabase()
                     .from('progress_reminder_logs')
                     .insert({
                         community_progress_channel_id: channelId,
@@ -290,7 +293,7 @@ const stateManager = {
         if (this.isDbConfigured()) {
             try {
                 const todayStr = getTodayString();
-                const { data, error } = await supabase
+                const { data, error } = await getSupabase()
                     .from('progress_reminder_logs')
                     .select('id')
                     .eq('community_progress_channel_id', channelId)

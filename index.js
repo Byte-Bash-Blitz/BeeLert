@@ -1071,7 +1071,11 @@ app.get('/status', (req, res) => {
             configured: dbHealth.isConfigured,
             latencyMs: dbHealth.latencyMs,
             lastChecked: dbHealth.lastChecked,
-            error: dbHealth.error
+            error: dbHealth.error,
+            urlConfigured: dbHealth.urlConfigured,
+            keyConfigured: dbHealth.keyConfigured,
+            keyLength: dbHealth.keyLength,
+            initError: dbHealth.initError
         },
         connectedAt: botStatus.connectedAt,
         lastMessageSent: botStatus.lastMessageSent,

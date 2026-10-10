@@ -1,29 +1,84 @@
 // Supabase Database Service
 const { createClient } = require('@supabase/supabase-js');
 
-const rawUrl = process.env.SUPABASE_URL || process.env.SUPABASE_PROJECT_URL;
-const rawKey = process.env.SUPABASE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_API_KEY;
+function getEnvValue(targetKeys) {
+    // 1. Direct key match in process.env
+    for (const key of targetKeys) {
+        if (process.env[key] && typeof process.env[key] === 'string' && process.env[key].trim().length > 0) {
+            return process.env[key];
+        }
+    }
+    // 2. Case-insensitive or trimmed key match (handles accidental spaces like "SUPABASE_KEY " in Render)
+    const upperTargets = targetKeys.map(k => k.toUpperCase());
+    for (const [rawKey, rawVal] of Object.entries(process.env)) {
+        if (!rawVal || typeof rawVal !== 'string') continue;
+        const normalized = rawKey.trim().toUpperCase();
+        if (upperTargets.includes(normalized) && rawVal.trim().length > 0) {
+            return rawVal;
+        }
+    }
+    return null;
+}
 
-const supabaseUrl = rawUrl ? rawUrl.trim().replace(/^["']|["']$/g, '').trim() : null;
-const supabaseKey = rawKey ? rawKey.trim().replace(/^["']|["']$/g, '').trim() : null;
+function cleanString(val) {
+    if (!val || typeof val !== 'string') return null;
+    return val.trim().replace(/^["']|["']$/g, '').trim();
+}
+
+function cleanUrl(val) {
+    const cleaned = cleanString(val);
+    if (!cleaned) return null;
+    return cleaned.replace(/[\r\n\s]+/g, '').replace(/\/+$/, '');
+}
+
+function cleanKey(val) {
+    const cleaned = cleanString(val);
+    if (!cleaned) return null;
+    // Strip any newlines or spaces that can occur when pasting long JWT keys in multi-line textareas
+    return cleaned.replace(/[\r\n\s]+/g, '');
+}
 
 let supabase = null;
 let isConfigured = false;
+let initError = null;
 
-if (supabaseUrl && supabaseKey) {
-    try {
-        supabase = createClient(supabaseUrl, supabaseKey);
-        isConfigured = true;
-        console.log('✅ Supabase database service initialized');
-    } catch (initErr) {
-        supabase = null;
+function initSupabaseClient() {
+    if (supabase && isConfigured) return true;
+
+    const rawUrl = getEnvValue(['SUPABASE_URL', 'SUPABASE_PROJECT_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL']);
+    const rawKey = getEnvValue(['SUPABASE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_API_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY']);
+
+    const supabaseUrl = cleanUrl(rawUrl);
+    const supabaseKey = cleanKey(rawKey);
+
+    if (supabaseUrl && supabaseKey) {
+        try {
+            supabase = createClient(supabaseUrl, supabaseKey, {
+                auth: { persistSession: false }
+            });
+            isConfigured = true;
+            initError = null;
+            console.log(`✅ Supabase database service initialized (${supabaseUrl})`);
+            return true;
+        } catch (initErr) {
+            supabase = null;
+            isConfigured = false;
+            initError = initErr;
+            console.error('⚠️  Failed to initialize Supabase client:', initErr.message);
+            console.warn('⚠️  Continuing with local data fallback (Express server will remain active).');
+            return false;
+        }
+    } else {
         isConfigured = false;
-        console.error('⚠️  Failed to initialize Supabase client:', initErr.message);
-        console.warn('⚠️  Continuing with local data fallback (Express server will remain active).');
+        if (!rawUrl || !rawKey) {
+            console.log(`⚠️  Warning: Supabase not configured (URL present: ${Boolean(rawUrl)}, Key present: ${Boolean(rawKey)}). Using local data.`);
+        }
+        return false;
     }
-} else {
-    console.log('⚠️  Warning: Supabase not configured. Using local data.');
 }
+
+// Initial attempt
+initSupabaseClient();
 
 // ==================== BIRTHDAY OPERATIONS ====================
 
@@ -641,7 +696,17 @@ async function getOrCreateUser(discordUserId, username) {
  * @returns {boolean} - Configuration status
  */
 function isSupabaseConfigured() {
+    if (!isConfigured) {
+        initSupabaseClient();
+    }
     return isConfigured;
+}
+
+function getSupabase() {
+    if (!supabase || !isConfigured) {
+        initSupabaseClient();
+    }
+    return supabase;
 }
 
 let lastHealthCheck = {
@@ -658,7 +723,7 @@ let lastHealthCheck = {
  * @returns {Promise<boolean>} - Connection status
  */
 async function testConnection(maxRetries = 3, initialDelayMs = 1000) {
-    if (!isConfigured) {
+    if (!isSupabaseConfigured()) {
         lastHealthCheck = {
             connected: false,
             latencyMs: 0,
@@ -669,10 +734,11 @@ async function testConnection(maxRetries = 3, initialDelayMs = 1000) {
     }
 
     let delay = initialDelayMs;
+    const client = getSupabase();
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         const start = Date.now();
         try {
-            const { data, error } = await supabase.from('heartbeat_logs').select('id').limit(1);
+            const { data, error } = await client.from('heartbeat_logs').select('id').limit(1);
             if (error) throw error;
             const latency = Date.now() - start;
             lastHealthCheck = {
@@ -706,9 +772,16 @@ async function testConnection(maxRetries = 3, initialDelayMs = 1000) {
  * Get cached or current database health status
  */
 function getDatabaseHealth() {
+    const rawUrl = getEnvValue(['SUPABASE_URL', 'SUPABASE_PROJECT_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL']);
+    const rawKey = getEnvValue(['SUPABASE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_API_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY']);
     return {
         ...lastHealthCheck,
-        isConfigured
+        isConfigured: isSupabaseConfigured(),
+        urlConfigured: Boolean(cleanUrl(rawUrl)),
+        keyConfigured: Boolean(cleanKey(rawKey)),
+        urlSample: rawUrl ? (cleanUrl(rawUrl).substring(0, 15) + '...') : null,
+        keyLength: rawKey ? cleanKey(rawKey).length : 0,
+        initError: initError ? initError.message : null
     };
 }
 
@@ -1033,7 +1106,8 @@ async function getUserVoiceSessions(discordUserId, limit = 10) {
 }
 
 module.exports = {
-    supabase,
+    get supabase() { return getSupabase(); },
+    getSupabase,
     isSupabaseConfigured,
     testConnection,
     getDatabaseHealth,
