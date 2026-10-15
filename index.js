@@ -203,6 +203,22 @@ try {
     console.error('❌ Failed to initialize Daily Programming Challenge System plugin:', error);
 }
 
+// Initialize Voice Channel Status Tracking service
+try {
+    const vcStatusTracker = require('./vc-status-tracker');
+    vcStatusTracker.init(client);
+} catch (error) {
+    console.error('❌ Failed to initialize Voice Channel Status Tracking service:', error);
+}
+
+// Initialize Clan Voice Status Triggered Audio service
+try {
+    const clanStatusAudio = require('./clan-status-audio');
+    clanStatusAudio.init(client);
+} catch (error) {
+    console.error('❌ Failed to initialize Clan Voice Status Triggered Audio service:', error);
+}
+
 // Configuration from environment variables
 const BOT_TOKEN = (process.env.BOT_TOKEN || process.env.DISCORD_TOKEN || '').trim();
 const CHANNEL_ID = process.env.CHANNEL_ID || '1350324320496255102';

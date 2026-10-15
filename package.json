@@ -17,11 +17,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@discordjs/voice": "^0.19.2",
     "@supabase/supabase-js": "^2.90.1",
     "discord.js": "^14.14.1",
     "dotenv": "^16.3.1",
     "express": "^4.21.2",
-    "node-cron": "^3.0.3"
+    "node-cron": "^3.0.3",
+    "opusscript": "^0.0.8"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"
